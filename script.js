@@ -2414,7 +2414,7 @@ function renderDevReset(container) {
     alert("✅ Data keuangan (laporan + history) dihapus.");
     bukaHalaman("dev-reset");
   });
-
+}
 // ===== Kompres semua gambar di localStorage =====
 async function kompresSemuaGambar() {
   const compressDataUrl = (dataUrl, quality = 0.7) => new Promise((resolve) => {
