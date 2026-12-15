@@ -43,15 +43,18 @@ const APP_CONFIG = {
 
 // ===================== STORAGE KEYS =====================
 const KEY = {
-  security: "pos_security",     // lockout & session
+  security: "pos_security",
   session: "pos_session",
   config: "pos_config",
-  kasirHarian: "pos_kasir_harian",        // { "outlet|kasir|tanggal": {...} }
+  kasirHarian: "pos_kasir_harian",
   gudangStok: "pos_gudang_stok",
   gudangFoto: "pos_gudang_foto",
-  laporanKeuangan: "laporanToko",          // tetap pakai key lama
-  laporanKeuanganHistory: "pos_lk_history", // history laporan keuangan untuk admin
-  absenHarian: "pos_absen_harian",         // { "outlet|kasir|tanggal": {...} }
+  laporanKeuangan: "laporanToko",
+  laporanKeuanganHistory: "pos_lk_history",
+  absenHarian: "pos_absen_harian",
+  gudangList: "pos_gudang_list",   // ← BARU
+  gudangPass: "pos_gudang_pass",   // ← BARU
+  outletMap:  "pos_outlet_map",    // ← BARU
 };
 
 // ===================== STATE =====================
@@ -73,14 +76,125 @@ const tanggalIndo = (d = new Date()) =>
 const timestampIndo = () =>
   new Date().toLocaleString("id-ID", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
+// ===== VERSI FIRESTORE (ASYNC) ====
+
 function simpanJSON(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { console.warn("Gagal simpan", key, e); }
+  // 1. Simpan LOKAL dulu (sinkron) — biar semua kode lama tetap jalan
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { console.warn("Gagal simpan lokal", e); }
+
+  // 2. Fire-and-forget upload ke Firestore (async di background)
+  if (window.FB_READY) {
+    const { db, doc, setDoc } = window.FB;
+    setDoc(doc(db, "pos", key), { data: val, updatedAt: Date.now() })
+      .catch(err => console.error("Gagal upload Firestore:", key, err));
+  }
 }
+
 function muatJSON(key, def = null) {
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : def;
   } catch (e) { return def; }
+}
+
+// ===== PULL SEMUA DATA DARI FIRESTORE → localStorage (sekali di awal) =====
+async function pullAllFromFirestore() {
+  if (!window.FB_READY) {
+    console.warn("Firebase belum siap, pakai data lokal saja.");
+    return;
+  }
+  const { db, collection, getDocs } = window.FB;
+  try {
+    const snap = await getDocs(collection(db, "pos"));
+    let count = 0;
+    snap.forEach(docSnap => {
+      const key = docSnap.id;
+      const data = docSnap.data();
+      if (data && data.data !== undefined) {
+        try {
+          localStorage.setItem(key, JSON.stringify(data.data));
+          count++;
+        } catch (e) { console.warn("Gagal cache", key, e); }
+      }
+    });
+    console.log(`✅ Sinkron dari Firestore: ${count} dokumen di-cache ke localStorage`);
+  } catch (e) {
+    console.error("Gagal pull dari Firestore:", e);
+  }
+}
+
+// ===== PUSH SEMUA localStorage → FIRESTORE (untuk migrasi awal) =====
+async function pushAllToFirestore() {
+  if (!window.FB_READY) return;
+  const { db, doc, setDoc } = window.FB;
+  let count = 0;
+  for (const k of Object.values(KEY)) {
+    const raw = localStorage.getItem(k);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      await setDoc(doc(db, "pos", k), { data: parsed, updatedAt: Date.now() });
+      count++;
+    } catch (e) { console.warn("Gagal push", k, e); }
+  }
+  console.log(`Migrasi: ${count} key diupload ke Firestore`);
+  return count;
+}
+
+// ===== MANAGEMENT OUTLET & GUDANG =====
+function getOutlets() {
+  const cfg = muatJSON(KEY.config, null);
+  if (cfg && Array.isArray(cfg.outlets) && cfg.outlets.length) return cfg.outlets;
+  return [...APP_CONFIG.outlets];
+}
+function setOutlets(arr) {
+  const cfg = muatJSON(KEY.config, null) || {
+    namaAplikasi: APP_CONFIG.namaAplikasi,
+    logo: APP_CONFIG.logo,
+  };
+  cfg.outlets = arr;
+  simpanJSON(KEY.config, cfg);
+  APP_CONFIG.outlets = arr;
+}
+function getKasirList() {
+  const cfg = muatJSON(KEY.config, null);
+  if (cfg && Array.isArray(cfg.kasirList) && cfg.kasirList.length) return cfg.kasirList;
+  return [...APP_CONFIG.kasirList];
+}
+function getGudangList() {
+  const list = muatJSON(KEY.gudangList, null);
+  if (Array.isArray(list) && list.length) return list;
+  return ["Gudang 1"];
+}
+function setGudangList(arr) { simpanJSON(KEY.gudangList, arr); }
+function getGudangPassMap() {
+  const m = muatJSON(KEY.gudangPass, null);
+  if (m && typeof m === "object") return m;
+  return { "Gudang 1": APP_CONFIG.password.gudang };
+}
+function setGudangPass(gudang, pass) {
+  const m = getGudangPassMap();
+  m[gudang] = pass;
+  simpanJSON(KEY.gudangPass, m);
+}
+function hapusGudangPass(gudang) {
+  const m = getGudangPassMap();
+  delete m[gudang];
+  simpanJSON(KEY.gudangPass, m);
+}
+function getOutletMap() {
+  const m = muatJSON(KEY.outletMap, null);
+  if (m && typeof m === "object") return m;
+  return {};
+}
+function setOutletGudang(outlet, gudang) {
+  const m = getOutletMap();
+  m[outlet] = gudang;
+  simpanJSON(KEY.outletMap, m);
+}
+function getGudangUntukOutlet(outlet) {
+  const m = getOutletMap();
+  return m[outlet] || getGudangList()[0] || "Gudang 1";
 }
 
 // Key unik per sesi kasir: "outlet|kasir|tanggal"
@@ -135,6 +249,21 @@ function cekSessionExpired() {
   const sec = loadSecurity();
   if (!sec.lastActivity) return false;
   return (Date.now() - sec.lastActivity) > SESSION_TIMEOUT_MS;
+}
+
+function refreshLoginDropdowns() {
+  const selOutlet = $("loginOutlet");
+  if (selOutlet) selOutlet.innerHTML = getOutlets().map(o => `<option value="${o}">${o}</option>`).join("");
+  const selKasir = $("loginKasir");
+  if (selKasir) selKasir.innerHTML = getKasirList().map(k => `<option value="${k}">${k}</option>`).join("");
+  const selGudang = $("loginGudang");
+  if (selGudang) selGudang.innerHTML = getGudangList().map(g => `<option value="${g}">${g}</option>`).join("");
+  // Re-apply nama app + logo
+  const cfg = muatJSON(KEY.config, null);
+  if (cfg) {
+    if (cfg.namaAplikasi) $("loginAppName").textContent = cfg.namaAplikasi;
+    if (cfg.logo) $("loginLogo").src = cfg.logo;
+  }
 }
 
 // ===== PASSWORD KASIR =====
@@ -294,6 +423,7 @@ function initLogin() {
   // Fitur baru
   initToggleLoginPass();
   initLupaPassword();
+  refreshLoginDropdowns();
 }
 
 function cobaLogin() {
@@ -1977,6 +2107,15 @@ function renderDevReset(container) {
           <span>🗜️ Kompres Gambar</span>
           <small>Perkecil foto di localStorage</small>
         </button>
+
+        <button type="button" class="dev-tool-btn warn" id="btnSyncFirestore">
+          <span>Sync dari Firestore</span>
+          <small>Tarik data terbaru dari cloud</small>
+        </button>
+        <button type="button" class="dev-tool-btn danger" id="btnMigrasiFirestore">
+          <span>⬆Migrasi ke Firestore</span>
+          <small>Upload semua data lokal ke cloud</small>
+        </button>
       </div>
 
       <div class="security-info" style="margin-top:14px;">
@@ -2143,7 +2282,18 @@ function renderDevReset(container) {
     if (!confirm("Kompres semua foto di localStorage (kualitas 70%)? Bisa memakan waktu.")) return;
     kompresSemuaGambar();
   });
+  $("btnSyncFirestore").addEventListener("click", async () => {
+  if (!confirm("Tarik semua data terbaru dari Firestore ke device ini?")) return;
+  await pullAllFromFirestore();
+  alert("Sinkron selesai! Aplikasi akan reload.");
+  location.reload();
+  });
 
+  $("btnMigrasiFirestore").addEventListener("click", async () => {
+    if (!confirm("Upload semua data localStorage ke Firestore? Data di cloud akan tertimpa.")) return;
+    const count = await pushAllToFirestore();
+    alert(`Selesai! ${count} key diupload ke Firestore.`);
+  });
   // ===== RESET DATA =====
   $("btnResetPenjualan").addEventListener("click", () => {
     if (!confirm("Hapus SEMUA data penjualan kasir? Tidak bisa dibatalkan!")) return;
@@ -2259,12 +2409,34 @@ function matikanScrollAngka() {
 }
 
 // ===================== BOOT =====================
-(function boot() {
+(async function boot() {
   initLogin();
   initModal();
 
+  // TUNGGU Firebase siap (maks 5 detik)
+  await new Promise((resolve) => {
+    if (window.FB_READY) return resolve();
+    let waited = 0;
+    const iv = setInterval(() => {
+      waited += 100;
+      if (window.FB_READY || waited >= 5000) {
+        clearInterval(iv);
+        resolve();
+      }
+    }, 100);
+  });
+
+  // PULL semua data dari Firestore → localStorage SEBELUM render
+  if (window.FB_READY) {
+    console.log("🔄 Menarik data dari Firestore...");
+    await pullAllFromFirestore();
+    refreshLoginDropdowns();   // ← isi ulang dropdown + config
+  } else {
+    console.warn("⚠️ Firebase tidak siap, hanya pakai localStorage");
+  }
+
   // Cek session + timeout
-   const saved = muatJSON(KEY.session, null);
+  const saved = muatJSON(KEY.session, null);
   if (saved && saved.role) {
     const validKasir = saved.role !== "kasir" || (saved.outlet && saved.kasir);
     if (cekSessionExpired() || !validKasir) {
@@ -2285,14 +2457,30 @@ function matikanScrollAngka() {
     if (confirm("Logout dari akun ini?")) logout();
   });
 
-  // Touch activity agar sesi tetap hidup saat user aktif
   ["click", "keydown", "input"].forEach(ev =>
     document.addEventListener(ev, touchActivity, { passive: true })
   );
 
-  // Security: disable autocomplete password
   $("loginPassword").setAttribute("autocomplete", "off");
   $("loginPassword").setAttribute("spellcheck", "false");
 
   matikanScrollAngka();
+
+  // ===== AUTO-SYNC BERKALA (opsional) =====
+  if (window.FB_READY) {
+    // Sync tiap 20 detik saat tab aktif
+    setInterval(async () => {
+      if (document.visibilityState === "visible") {
+        await pullAllFromFirestore();
+      }
+    }, 3000);
+
+    // Sync saat tab jadi aktif lagi (user balik dari tab lain)
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState === "visible") {
+        await pullAllFromFirestore();
+        if (currentPage) bukaHalaman(currentPage); // re-render halaman aktif
+      }
+    });
+  }
 })();
