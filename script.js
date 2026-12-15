@@ -103,6 +103,11 @@ async function pullAllFromFirestore() {
     console.warn("Firebase belum siap, pakai data lokal saja.");
     return;
   }
+
+  Object.values(KEY).forEach(k => {
+    try { localStorage.removeItem(k); } catch (e) {}
+  });
+
   const { db, collection, getDocs } = window.FB;
   try {
     const snap = await getDocs(collection(db, "pos"));
