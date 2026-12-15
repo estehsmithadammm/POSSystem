@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POS Es Teh Cak Adam Smith</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ===== LOGIN ===== -->
+  <div id="loginPage" class="login-page">
+    <div class="login-card">
+      <img src="logo.png" alt="Logo" class="login-logo" id="loginLogo">
+      <h1 id="loginAppName">Es Teh Cak Adam Smith</h1>
+      <p class="login-sub">Silakan login sesuai role Anda</p>
+
+      <label>Role</label>
+      <select id="loginRole">
+        <option value="">-- Pilih Role --</option>
+        <option value="kasir">Kasir</option>
+        <option value="gudang">Gudang</option>
+        <option value="admin">Admin</option>
+        <option value="developer">Developer</option>
+      </select>
+
+      <!-- Pilihan Outlet (muncul untuk Kasir) -->
+      <div id="loginOutletWrap" style="display:none;">
+        <label>Outlet</label>
+        <select id="loginOutlet">
+          <option value="Outlet 1">Outlet 1</option>
+          <option value="Outlet 2">Outlet 2</option>
+          <option value="Outlet 3">Outlet 3</option>
+          <option value="Outlet 4">Outlet 4</option>
+        </select>
+      </div>
+
+      <!-- Pilihan Kasir 1 / 2 (muncul untuk Kasir) -->
+      <div id="loginKasirWrap" style="display:none;">
+        <label>Kasir</label>
+        <select id="loginKasir">
+          <option value="Kasir 1">Kasir 1</option>
+          <option value="Kasir 2">Kasir 2</option>
+        </select>
+      </div>
+
+      <label>Password</label>
+      <div class="pass-input-wrap">
+        <input type="password" id="loginPassword" placeholder="Masukkan password" autocomplete="off">
+        <button type="button" class="btn-toggle-pass" id="btnToggleLoginPass" title="Lihat / sembunyikan password">👁️</button>
+      </div>
+
+      <button type="button" id="btnLogin" class="btn-login">Masuk</button>
+      <p id="loginError" class="login-error"></p>
+
+      <!-- Lupa Password -->
+      <button type="button" id="btnLupaPass" class="link-lupa-pass">Lupa Password?</button>
+      <div id="lupaPassPanel">
+        <h3>Ganti Password</h3>
+        <p class="info">Untuk role <b>Kasir</b>, pastikan Outlet &amp; Kasir di atas sudah dipilih sesuai yang ingin diubah.</p>
+
+        <label>Password Lama</label>
+        <input type="password" id="lupaPassLama" placeholder="Password lama">
+
+        <label>Password Baru</label>
+        <input type="password" id="lupaPassBaru" placeholder="Password baru (min. 4 karakter)">
+
+        <label>Konfirmasi Password Baru</label>
+        <input type="password" id="lupaPassKonfirmasi" placeholder="Ulangi password baru">
+
+        <div class="lupa-actions">
+          <button type="button" id="btnKirimLupaPass">Kirim</button>
+          <button type="button" id="btnBatalLupaPass">Batal</button>
+        </div>
+        <div id="lupaPassError"></div>
+        <div id="lupaPassSuccess"></div>
+      </div>
+
+      <p class="login-hint">Default: gudang123 / admin123 / developer123 · Kasir: kasir11, kasir12, …</p>
+    </div>
+  </div>
+
+  <!-- ===== APP ===== -->
+  <div id="appPage" class="app-page" style="display:none;">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="logo.png" alt="Logo" class="sidebar-logo">
+        <div class="sidebar-brand-text">
+          <span class="app-name" id="sidebarAppName">Es Teh Cak Adam Smith</span>
+          <span class="app-role" id="sidebarRoleLabel">Kasir</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav"></nav>
+      <div class="sidebar-footer">
+        <button type="button" id="btnLogout" class="btn-logout">Logout</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="top-header">
+        <h1 id="pageTitle">Dashboard</h1>
+        <span class="header-date" id="headerDate"></span>
+      </header>
+      <div id="contentArea" class="content-area"></div>
+    </main>
+  </div>
+
+  <!-- Modal Review -->
+  <div id="modalReview" class="modal">
+    <span class="modal-close">&times;</span>
+    <img class="modal-content" id="imgReview">
+    <div id="captionReview"></div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
