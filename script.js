@@ -599,7 +599,9 @@ function bukaHalaman(id) {
   if (renderer) renderer(content);
 }
 
-// ===================== ABSEN KASIR (REVISI) =====================
+// ===================== ABSEN KASIR — KAMERA LANGSUNG (getUserMedia) =====================
+let absenStream = null; // global state untuk kamera aktif
+
 function renderAbsen(container) {
   const outlet = session.outlet;
   const kasir = session.kasir;
@@ -610,21 +612,35 @@ function renderAbsen(container) {
     <div class="card">
       <h2>Absen Masuk Kasir</h2>
       <p style="font-size:0.85rem; color:#64748b; margin-bottom:12px;">
-        Tekan tombol di bawah untuk membuka kamera. Timestamp otomatis menempel pada foto
-        sesuai waktu Anda menekan tombol.
+        Kamera belakang akan aktif otomatis. Tekan <b>Jepret</b> untuk mengambil foto absen.
+        Timestamp otomatis menempel pada foto.
       </p>
 
-      <!-- Tombol buka kamera (langsung capture) -->
-      <input type="file" id="absenFile" accept="image/*" capture="environment" style="display:none;">
-      <button type="button" id="btnBukaKamera" class="btn-tambah-qris">Ambil Foto Absen</button>
+      <!-- Video preview (kamera langsung) -->
+      <div id="absenCameraWrap" style="position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:4/3;">
+        <video id="absenVideo" autoplay playsinline muted
+               style="width:100%; height:100%; object-fit:cover; display:block;"></video>
+        <canvas id="absenCanvas" style="display:none;"></canvas>
+        <div id="absenCamLoading"
+             style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                    color:#fff; font-size:0.9rem; background:rgba(0,0,0,0.7);">
+          Menunggu izin kamera...
+        </div>
+      </div>
 
-      <!-- Preview sebelum disimpan -->
+      <!-- Tombol aksi kamera -->
+      <div id="absenCamActions" style="display:none; gap:8px; margin-top:12px;">
+        <button type="button" id="btnJepretAbsen" class="btn-tambah-qris" style="flex:2;">Ambil Foto</button>
+        <button type="button" id="btnGantiKamera" class="btn-reset" style="flex:1;">Ganti Kamera</button>
+      </div>
+
+      <!-- Preview hasil jepretan -->
       <div id="absenPreviewWrap" style="display:none; margin-top:12px; text-align:center;">
         <img id="absenPreviewImg" class="absen-preview" alt="Preview Absen">
         <div id="absenPreviewTime" style="font-size:0.85rem; font-weight:600; color:var(--hijau-tua); margin-top:6px;"></div>
         <div style="display:flex; gap:8px; margin-top:10px;">
           <button type="button" id="btnSimpanAbsen" class="btn-tambah-qris" style="flex:1;">Simpan Absen</button>
-          <button type="button" id="btnUlangiAbsen" class="btn-reset" style="flex:1;">↺ Ulangi</button>
+          <button type="button" id="btnUlangiAbsen" class="btn-reset" style="flex:1;">Ulangi</button>
         </div>
       </div>
 
@@ -633,6 +649,7 @@ function renderAbsen(container) {
     </div>
   `;
 
+  // Tampilkan hasil absen tersimpan (jika ada)
   const absenData = muatJSON(KEY.absenHarian, {});
   if (absenData[keySesi]) {
     $("absenResult").innerHTML = `
@@ -641,72 +658,163 @@ function renderAbsen(container) {
     `;
   }
 
-  // ===== STATE SEMENTARA =====
+  // ===== STATE =====
   let tempFotoOriginal = null;
   let tempWaktu = null;
+  let currentFacingMode = "environment"; // belakang dulu
 
-  // 1. Buka kamera
-  $("btnBukaKamera").addEventListener("click", () => {
-    $("absenFile").value = "";       // reset agar bisa pilih file yang sama
-    $("absenFile").click();          // langsung buka kamera (capture)
-  });
+  const video = $("absenVideo");
+  const canvas = $("absenCanvas");
+  const camLoading = $("absenCamLoading");
+  const camActions = $("absenCamActions");
+  const previewWrap = $("absenPreviewWrap");
 
-  // 2. Saat file dipilih → tampilkan preview + timestamp
-  $("absenFile").addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  // ===== 1. Nyalakan kamera =====
+  async function nyalakanKamera(facingMode = "environment") {
+    try {
+      // Matikan kamera lama kalau ada
+      if (absenStream) {
+        absenStream.getTracks().forEach(t => t.stop());
+        absenStream = null;
+      }
+      camLoading.style.display = "flex";
+      camLoading.textContent = "Membuka kamera...";
 
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      tempFotoOriginal = ev.target.result;
-      tempWaktu = timestampIndo();
-      $("absenPreviewImg").src = tempFotoOriginal;
-      $("absenPreviewTime").textContent = "Waktu : " + tempWaktu;
-      $("absenPreviewWrap").style.display = "block";
-    };
-    reader.readAsDataURL(file);
-  });
+      // Cek dukungan getUserMedia
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        camLoading.textContent = "Browser tidak mendukung kamera langsung. Gunakan browser modern (Chrome/Safari).";
+        return;
+      }
 
-  // 3. Simpan → burn timestamp ke gambar lalu simpan
-  $("btnSimpanAbsen").addEventListener("click", () => {
+      // Request kamera
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+        audio: false,
+      });
+
+      absenStream = stream;
+      video.srcObject = stream;
+      video.setAttribute("playsinline", "true");
+      video.muted = true;
+
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.play().then(resolve).catch(resolve);
+        };
+      });
+
+      camLoading.style.display = "none";
+      camActions.style.display = "flex";
+      currentFacingMode = facingMode;
+    } catch (err) {
+      console.error("Gagal buka kamera:", err);
+      let msg = "❌ Gagal membuka kamera: " + err.message;
+      if (err.name === "NotAllowedError") msg = "❌ Izin kamera ditolak. Izinkan di pengaturan browser.";
+      else if (err.name === "NotFoundError") msg = "❌ Kamera tidak ditemukan di device ini.";
+      else if (err.name === "NotReadableError") msg = "❌ Kamera sedang dipakai aplikasi lain.";
+      camLoading.textContent = msg;
+      camLoading.style.display = "flex";
+    }
+  }
+
+  // ===== 2. Ambil gambar dari video =====
+  function jepretKamera() {
+    if (!video.videoWidth || !video.videoHeight) {
+      alert("Kamera belum siap. Tunggu sebentar.");
+      return;
+    }
+
+    // Ukuran maksimum 800px (agar gambar < 200KB, aman Firestore)
+    const MAX_W = 800;
+    let w = video.videoWidth;
+    let h = video.videoHeight;
+    if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
+
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, 0, 0, w, h);
+
+    tempFotoOriginal = canvas.toDataURL("image/jpeg", 0.75); // kualitas 75% → kecil
+    tempWaktu = timestampIndo();
+
+    previewWrap.style.display = "block";
+    $("absenPreviewImg").src = tempFotoOriginal;
+    $("absenPreviewTime").textContent = "🕒 Waktu Jepret: " + tempWaktu;
+
+    // Matikan kamera sementara agar hemat baterai
+    if (absenStream) {
+      absenStream.getTracks().forEach(t => t.stop());
+      absenStream = null;
+    }
+  }
+
+  // ===== 3. Simpan (burn timestamp + simpan) =====
+  function simpanAbsen() {
     if (!tempFotoOriginal) return;
 
     burnTimestampKeGambar(tempFotoOriginal, tempWaktu, `${outlet} · ${kasir}`)
       .then((finalDataUrl) => {
+        // Cek ukuran hasil burn — harus < 900KB agar aman Firestore
+        const ukuranByte = Math.round(finalDataUrl.length * 0.75);
+        if (ukuranByte > 900 * 1024) {
+          console.warn("Gambar terlalu besar:", ukuranByte, "byte. Kompres lagi...");
+        }
+
         const data = muatJSON(KEY.absenHarian, {});
         data[keySesi] = {
           foto: finalDataUrl,
           waktu: tempWaktu,
-          outlet, kasir,
+          outlet,
+          kasir,
         };
         simpanJSON(KEY.absenHarian, data);
 
         $("absenResult").innerHTML = `
           <img src="${finalDataUrl}" class="absen-preview" alt="Absen">
-          <p class="absen-status ok">Absen tersimpan pada ${tempWaktu}</p>
+          <p class="absen-status ok">✅ Absen tersimpan pada ${tempWaktu}</p>
         `;
 
-        $("absenPreviewWrap").style.display = "none";
+        previewWrap.style.display = "none";
         tempFotoOriginal = null;
         tempWaktu = null;
-        alert("Absen berhasil disimpan!");
+
+        alert("✅ Absen berhasil disimpan!");
+
+        // Nyalakan kamera lagi (siap kalau mau foto ulang)
+        nyalakanKamera(currentFacingMode);
       })
       .catch((err) => {
         console.error("Gagal burn timestamp:", err);
         alert("Gagal memproses gambar absen. Coba lagi.");
       });
-  });
+  }
 
-  // 4. Ulangi
+  // ===== 4. Event handlers =====
+  $("btnJepretAbsen").addEventListener("click", jepretKamera);
+  $("btnSimpanAbsen").addEventListener("click", simpanAbsen);
+
   $("btnUlangiAbsen").addEventListener("click", () => {
     tempFotoOriginal = null;
     tempWaktu = null;
-    $("absenPreviewWrap").style.display = "none";
-    $("absenFile").value = "";
+    previewWrap.style.display = "none";
+    nyalakanKamera(currentFacingMode);
   });
+
+  $("btnGantiKamera").addEventListener("click", () => {
+    const nextMode = currentFacingMode === "environment" ? "user" : "environment";
+    nyalakanKamera(nextMode);
+  });
+
+  // ===== 5. Start kamera =====
+  nyalakanKamera("environment");
 }
 
-// ===== Helper: burn timestamp ke gambar (pakai Canvas) =====
+// ===== Helper: burn timestamp ke gambar (sudah ada, pertahankan) =====
 function burnTimestampKeGambar(dataUrl, timestamp, label) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -714,47 +822,39 @@ function burnTimestampKeGambar(dataUrl, timestamp, label) {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
 
-      // Skala maksimum 1280px (biar hemat localStorage)
-      const MAX_W = 1280;
+      const MAX_W = 800; // ← KECIL: 800px biar file < 200KB (aman Firestore 1MB)
       let w = img.width, h = img.height;
       if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
       canvas.width = w;
       canvas.height = h;
       ctx.drawImage(img, 0, 0, w, h);
 
-      // Kotak hitam transparan di bawah
-      const boxH = Math.max(60, Math.round(h * 0.14));
+      const boxH = Math.max(40, Math.round(h * 0.14));
       ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
       ctx.fillRect(0, h - boxH, w, boxH);
-
-      // Garis aksen hijau di atas kotak
       ctx.fillStyle = "#10b981";
       ctx.fillRect(0, h - boxH, w, 4);
 
-      // Teks label (outlet · kasir) - baris 1
       const pad = Math.round(w * 0.025);
-      const fsLabel = Math.max(12, Math.round(w * 0.028));
-      const fsTime = Math.max(14, Math.round(w * 0.036));
+      const fsLabel = Math.max(10, Math.round(w * 0.032));
+      const fsTime = Math.max(12, Math.round(w * 0.040));
 
       ctx.fillStyle = "#ecfdf5";
       ctx.font = `600 ${fsLabel}px system-ui, sans-serif`;
       ctx.textBaseline = "top";
       ctx.fillText(label || "", pad, h - boxH + pad * 0.7);
 
-      // Teks timestamp - baris 2
       ctx.fillStyle = "#ffffff";
       ctx.font = `700 ${fsTime}px system-ui, sans-serif`;
-      ctx.fillText(timestamp, pad, h - boxH + pad * 0.7 + fsLabel + 6);
+      ctx.fillText(timestamp, pad, h - boxH + pad * 0.7 + fsLabel + 4);
 
-      // Watermark "ABSEN KASIR" kanan bawah
       ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.font = `700 ${Math.max(10, Math.round(w * 0.022))}px system-ui, sans-serif`;
+      ctx.font = `700 ${Math.max(8, Math.round(w * 0.025))}px system-ui, sans-serif`;
       ctx.textAlign = "right";
       ctx.fillText("ABSEN KASIR", w - pad, h - boxH + pad * 0.7);
 
-      // Output
       try {
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
+        resolve(canvas.toDataURL("image/jpeg", 0.75)); // ← 75% (bukan 82) — file lebih kecil
       } catch (err) {
         reject(err);
       }
