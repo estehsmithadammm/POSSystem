@@ -745,6 +745,12 @@ function getKasirSesi() {
       outlet: session.outlet,
       kasir: session.kasir,
       tanggal: todayStr(),
+      // Uang Awal (baru)
+      uangAwal: 0,
+      // Stok Gula (baru)
+      stokGula: "",
+      satuanGula: "Jerigen",
+      sisaGulaAkhir: "",
       // Stok awal (dikembalikan dari kode lama)
       stokGelas18: "", stokGelas22: "",
       stokMatcha: "", stokTaro: "", stokCoklat: "",
@@ -774,6 +780,16 @@ function renderPenjualan(container) {
   container.innerHTML = `
     <div class="session-badge">📌 ${session.outlet} · ${session.kasir} · ${tanggalIndo()}</div>
 
+        <!-- UANG AWAL -->
+    <div class="card">
+      <h2>Uang Kembalian</h2>
+      <label>Saldo Sebelum Penjualan</label>
+      <input type="number" id="uangAwal" min="0" step="any" value="${data.uangAwal || 0}">
+      <p style="font-size:0.78rem; color:#64748b; margin-top:8px;">
+        Uang awal akan ditambahkan ke pendapatan hari ini → masuk ke <b>Total Uang</b>.
+      </p>
+    </div>
+
     <!-- STOK AWAL (DIKEMBALIKAN) -->
     <div class="card">
       <h2>Stok Awal Outlet</h2>
@@ -786,6 +802,19 @@ function renderPenjualan(container) {
         <div><label>Serbuk Matcha</label><input type="number" id="stokMatcha" min="0" value="${data.stokMatcha || ""}"></div>
         <div><label>Serbuk Taro</label><input type="number" id="stokTaro" min="0" value="${data.stokTaro || ""}"></div>
         <div><label>Serbuk Coklat</label><input type="number" id="stokCoklat" min="0" value="${data.stokCoklat || ""}"></div>
+      </div>
+      <hr>
+      <label>Stok Gula</label>
+      <div class="row">
+        <div class="col">
+          <select id="satuanGula">
+            <option value="Jerigen" ${data.satuanGula === "Jerigen" ? "selected" : ""}>Jerigen</option>
+            <option value="Botol" ${data.satuanGula === "Botol" ? "selected" : ""}>Botol</option>
+          </select>
+        </div>
+        <div class="col">
+          <input type="number" id="stokGula" min="0" step="any" placeholder="Jumlah" value="${data.stokGula || ""}">
+        </div>
       </div>
     </div>
 
@@ -860,6 +889,19 @@ function renderPenjualan(container) {
           <input type="text" id="stokEstehAkhir" placeholder="Cth: 1/2 atau 2" value="${data.stokEstehAkhir || ""}">
         </div>
       </div>
+            <hr>
+      <label>Sisa Gula (Akhir)</label>
+      <div class="row">
+        <div class="col">
+          <select id="satuanGulaAkhir">
+            <option value="Jerigen">Jerigen</option>
+            <option value="Botol">Botol</option>
+          </select>
+        </div>
+        <div class="col">
+          <input type="text" id="sisaGulaAkhir" placeholder="Cth: 1/2 atau 2" value="${data.sisaGulaAkhir || ""}">
+        </div>
+      </div>
     </div>
 
     <!-- UANG -->
@@ -919,7 +961,8 @@ function renderPenjualan(container) {
   });
 
   // Input stok awal + buang + uang + sisa es teh
-  ["stokGelas18","stokGelas22","stokMatcha","stokTaro","stokCoklat",
+  ["uangAwal","stokGelas18","stokGelas22","stokMatcha","stokTaro","stokCoklat",
+   "stokGula","satuanGula","sisaGulaAkhir",
    "buangEsteh","buangMatcha","buangTaro","buangCoklat","buangGelas18","buangGelas22",
    "uangKertas","uangKoin","stokEstehAkhir","satuanEsteh"].forEach(id => {
     const el = $(id);
@@ -950,7 +993,7 @@ function renderPenjualan(container) {
     if (qEs === 0 && qG18 === 0 && qG22 === 0) { alert("Isi minimal satu jumlah."); return; }
     const items = []; let total = 0;
     if (qEs > 0) { items.push(`Es Batu ${qEs}x`); total += qEs * H.esbatu; }
-    if (qG18 > 0) { items.push(`Gelas 18oz ${qG18}x`); total += qG18 * H.gelas18; }
+    if (qG18 > 0) { items.push(`Gelas 18oz  ${qG18}x`); total += qG18 * H.gelas18; }
     if (qG22 > 0) { items.push(`Gelas 22oz ${qG22}x`); total += qG22 * H.gelas22; }
     const { data, all, keySesi } = getKasirSesi();
     data.riwayatLain.push({ items, total, qEsbatu: qEs, qGelas18: qG18, qGelas22: qG22 });
@@ -1082,7 +1125,8 @@ function renderPenjualan(container) {
     angka(data.buangMatcha) * H.matcha +
     angka(data.buangTaro) * H.taro +
     angka(data.buangCoklat) * H.coklat;
-  const totalPendapatan = sub.esteh + sub.matcha + sub.taro + sub.coklat + totalLain - totalBuang;
+  const uangAwal = angka(data.uangAwal);
+  const totalPendapatan = sub.esteh + sub.matcha + sub.taro + sub.coklat + totalLain - totalBuang + uangAwal;
 
   $("subEsteh").textContent = rupiah(sub.esteh);
   $("subMatcha").textContent = rupiah(sub.matcha);
@@ -1172,7 +1216,8 @@ function cetakLaporanKasir() {
   let totalLain = 0;
   (data.riwayatLain || []).forEach(it => { totalLain += it.total; });
   const nilaiBuang = data.buangEsteh * H.esteh + data.buangMatcha * H.matcha + data.buangTaro * H.taro + data.buangCoklat * H.coklat;
-  const totalPendapatan = subEsteh + subMatcha + subTaro + subCoklat + totalLain - nilaiBuang;
+  const uangAwal = angka(data.uangAwal);
+  const totalPendapatan = subEsteh + subMatcha + subTaro + subCoklat + totalLain - nilaiBuang + uangAwal;
 
   // Sisa stok
     // Sisa stok
@@ -1198,7 +1243,7 @@ function cetakLaporanKasir() {
   let htmlLain = "";
   if (data.riwayatLain.length) {
     const rows = data.riwayatLain.map(it => `<tr><td>${it.items.join(" + ")}</td><td class="kanan">${rupiah(it.total)}</td></tr>`).join("");
-    htmlLain = `<div class="section-title">LAIN-LAIN</div><table>${rows}<tr class="total-row"><td>Total Lain-lain</td><td class="kanan">${rupiah(totalLain)}</td></tr></table>`;
+    htmlLain = `<div class="section-title">LAIN-LAIN</div><table>${rows}<tr class="total-row"></tr></table>`;
   }
 
   let htmlBuang = "";
@@ -1277,9 +1322,10 @@ function cetakLaporanKasir() {
         <tr><td>Serbuk Matcha</td><td class="kanan">${data.stokMatcha || 0} porsi</td></tr>
         <tr><td>Serbuk Taro</td><td class="kanan">${data.stokTaro || 0} porsi</td></tr>
         <tr><td>Serbuk Coklat</td><td class="kanan">${data.stokCoklat || 0} porsi</td></tr>
+        <tr><td>Gula</td><td class="kanan">${data.stokGula || 0} ${data.satuanGula || "Jerigen"}</td></tr>
       </table>
 
-      <div class="section-title">PENJUALAN MENU UTAMA</div>
+      <div class="section-title">PENJUALAN</div>
       <table>
         <tr><td>Es Teh (${data.qtyEsteh}x)</td><td class="kanan">${rupiah(subEsteh)}</td></tr>
         <tr><td>Matcha (${data.qtyMatcha}x)</td><td class="kanan">${rupiah(subMatcha)}</td></tr>
@@ -1298,10 +1344,11 @@ function cetakLaporanKasir() {
         <tr><td>Sisa Serbuk Taro</td><td class="kanan">${angka(data.stokTaro) - totalTaroTerjual} porsi</td></tr>
         <tr><td>Sisa Serbuk Coklat</td><td class="kanan">${angka(data.stokCoklat) - totalCoklatTerjual} porsi</td></tr>
         <tr><td>Sisa Es Teh</td><td class="kanan">${data.stokEstehAkhir || "0"} ${data.satuanEsteh}</td></tr>
+        <tr><td>Sisa Gula</td><td class="kanan">${data.sisaGulaAkhir || "0"} ${data.satuanGula || "Jerigen"}</td></tr>
       </table>
 
       <div class="total-box">
-        <span>TOTAL PENDAPATAN BERSIH</span>
+        <span>TOTAL PENDAPATAN</span>
         <strong>${rupiah(totalPendapatan)}</strong>
         <div style="font-size:0.9rem; margin-top:8px; border-top:1px dashed #000; padding-top:8px;">
           <div>Uang Kertas: <b>${rupiah(data.uangKertas)}</b> | Uang Koin: <b>${rupiah(data.uangKoin)}</b></div>
