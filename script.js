@@ -612,8 +612,8 @@ function renderAbsen(container) {
     <div class="card">
       <h2>Absen Masuk Kasir</h2>
       <p style="font-size:0.85rem; color:#64748b; margin-bottom:12px;">
-        Kamera belakang akan aktif otomatis. Tekan <b>Jepret</b> untuk mengambil foto absen.
-        Timestamp otomatis menempel pada foto.
+        Kamera belakang aktif secara otomatis. Tekan <b>Ambil Foto</b> untuk mengambil foto absen. 
+        Tekan <b> Balik Kamera </b> untuk balik kamera. Timestamp otomatis ada pada foto saat dicetak nanti.
       </p>
 
       <!-- Video preview (kamera langsung) -->
@@ -631,7 +631,7 @@ function renderAbsen(container) {
       <!-- Tombol aksi kamera -->
       <div id="absenCamActions" style="display:none; gap:8px; margin-top:12px;">
         <button type="button" id="btnJepretAbsen" class="btn-tambah-qris" style="flex:2;">Ambil Foto</button>
-        <button type="button" id="btnGantiKamera" class="btn-reset" style="flex:1;">Ganti Kamera</button>
+        <button type="button" id="btnGantiKamera" class="btn-reset" style="flex:1;">Balik Kamera</button>
       </div>
 
       <!-- Preview hasil jepretan -->
