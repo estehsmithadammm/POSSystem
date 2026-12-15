@@ -141,6 +141,29 @@ async function pushAllToFirestore() {
   return count;
 }
 
+// ===== HAPUS KEY DI FIRESTORE + localStorage =====
+async function hapusKeyDiFirestore(key) {
+  // 1. Hapus di localStorage
+  try {
+    localStorage.removeItem(key);
+    console.log("localStorage dihapus:", key);
+  } catch (e) { console.warn(e); }
+
+  // 2. Hapus di Firestore (biar tidak "balik" saat login ulang / refresh)
+  if (window.FB_READY) {
+    try {
+      const { db, doc, deleteDoc } = window.FB;
+      await deleteDoc(doc(db, "pos", key));
+      console.log("Firestore dihapus:", key);
+    } catch (e) {
+      console.warn("Gagal hapus Firestore:", key, e);
+      alert(`Gagal hapus ${key} dari Firestore.\nError: ${e.message}`);
+    }
+  } else {
+    console.warn("Firebase belum siap — data mungkin muncul lagi setelah refresh");
+  }
+}
+
 // ===== MANAGEMENT OUTLET & GUDANG =====
 function getOutlets() {
   const cfg = muatJSON(KEY.config, null);
@@ -2342,35 +2365,40 @@ function renderDevReset(container) {
     alert(`Selesai! ${count} key diupload ke Firestore.`);
   });
   // ===== RESET DATA =====
-  $("btnResetPenjualan").addEventListener("click", () => {
+    // ===== RESET DATA (async — hapus di localStorage + Firestore) =====
+  $("btnResetPenjualan").addEventListener("click", async () => {
     if (!confirm("Hapus SEMUA data penjualan kasir? Tidak bisa dibatalkan!")) return;
-    localStorage.removeItem(KEY.kasirHarian);
-    alert("Data penjualan kasir dihapus.");
+    await hapusKeyDiFirestore(KEY.kasirHarian);
+    alert("Data penjualan kasir dihapus (localStorage + Firestore).");
     bukaHalaman("dev-reset");
   });
-  $("btnResetAbsen").addEventListener("click", () => {
+
+  $("btnResetAbsen").addEventListener("click", async () => {
     if (!confirm("Hapus SEMUA data absen kasir? Tidak bisa dibatalkan!")) return;
-    localStorage.removeItem(KEY.absenHarian);
-    alert("Data absen kasir dihapus.");
+    await hapusKeyDiFirestore(KEY.absenHarian);
+    alert("Data absen kasir dihapus (localStorage + Firestore).");
     bukaHalaman("dev-reset");
   });
-  $("btnResetStokGudang").addEventListener("click", () => {
+
+  $("btnResetStokGudang").addEventListener("click", async () => {
     if (!confirm("Hapus data stok gudang? Tidak bisa dibatalkan!")) return;
-    localStorage.removeItem(KEY.gudangStok);
-    alert("Stok gudang dihapus.");
+    await hapusKeyDiFirestore(KEY.gudangStok);
+    alert("Stok gudang dihapus (localStorage + Firestore).");
     bukaHalaman("dev-reset");
   });
-  $("btnResetFotoGudang").addEventListener("click", () => {
+
+  $("btnResetFotoGudang").addEventListener("click", async () => {
     if (!confirm("Hapus semua foto bukti gudang? Tidak bisa dibatalkan!")) return;
-    localStorage.removeItem(KEY.gudangFoto);
-    alert("Foto gudang dihapus.");
+    await hapusKeyDiFirestore(KEY.gudangFoto);
+    alert("Foto gudang dihapus (localStorage + Firestore).");
     bukaHalaman("dev-reset");
   });
-  $("btnResetKeuangan").addEventListener("click", () => {
+
+  $("btnResetKeuangan").addEventListener("click", async () => {
     if (!confirm("Hapus laporan keuangan + history? Tidak bisa dibatalkan!")) return;
-    localStorage.removeItem(KEY.laporanKeuangan);
-    localStorage.removeItem(KEY.laporanKeuanganHistory);
-    alert("Data keuangan dihapus.");
+    await hapusKeyDiFirestore(KEY.laporanKeuangan);
+    await hapusKeyDiFirestore(KEY.laporanKeuanganHistory);
+    alert("Data keuangan dihapus (localStorage + Firestore).");
     bukaHalaman("dev-reset");
   });
 }
