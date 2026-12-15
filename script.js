@@ -2457,10 +2457,19 @@ function matikanScrollAngka() {
 
 // ===================== BOOT =====================
 (async function boot() {
+  // 1. SELALU hapus session lama → paksa login ulang
+  localStorage.removeItem(KEY.session);
+  session = null;
+
+  // 2. Tampilkan login page DULU (sebelum async apapun)
+  $("loginPage").style.display = "flex";
+  $("appPage").style.display = "none";
+
+  // 3. Inisialisasi komponen login (harus dipanggil dulu biar tombol jalan)
   initLogin();
   initModal();
 
-  // TUNGGU Firebase siap (maks 5 detik)
+  // 4. Tunggu Firebase siap (maks 5 detik)
   await new Promise((resolve) => {
     if (window.FB_READY) return resolve();
     let waited = 0;
@@ -2473,60 +2482,44 @@ function matikanScrollAngka() {
     }, 100);
   });
 
-  // PULL semua data dari Firestore → localStorage SEBELUM render
+  // 5. Pull data dari Firestore (biar dropdown + password terbaru)
   if (window.FB_READY) {
     console.log("🔄 Menarik data dari Firestore...");
     await pullAllFromFirestore();
-    refreshLoginDropdowns();   // ← isi ulang dropdown + config
+    refreshLoginDropdowns();
   } else {
     console.warn("⚠️ Firebase tidak siap, hanya pakai localStorage");
   }
 
-  // Cek session + timeout
-  const saved = muatJSON(KEY.session, null);
-  if (saved && saved.role) {
-    const validKasir = saved.role !== "kasir" || (saved.outlet && saved.kasir);
-    if (cekSessionExpired() || !validKasir) {
-      localStorage.removeItem(KEY.session);
-      $("loginPage").style.display = "flex";
-      $("appPage").style.display = "none";
-      $("loginError").textContent = "Sesi lama terdeteksi. Silakan login ulang.";
-    } else {
-      session = saved;
-      bukaApp();
-    }
-  } else {
-    $("loginPage").style.display = "flex";
-    $("appPage").style.display = "none";
-  }
-
+  // 6. Event listener logout
   $("btnLogout").addEventListener("click", () => {
     if (confirm("Logout dari akun ini?")) logout();
   });
 
+  // 7. Touch activity (biar session gak expired saat user aktif)
   ["click", "keydown", "input"].forEach(ev =>
     document.addEventListener(ev, touchActivity, { passive: true })
   );
 
+  // 8. Security atribut
   $("loginPassword").setAttribute("autocomplete", "off");
   $("loginPassword").setAttribute("spellcheck", "false");
 
+  // 9. Matikan scroll angka
   matikanScrollAngka();
 
-  // ===== AUTO-SYNC BERKALA (opsional) =====
+  // 10. Auto-sync berkala (opsional, biar data tetap fresh)
   if (window.FB_READY) {
-    // Sync tiap 20 detik saat tab aktif
     setInterval(async () => {
       if (document.visibilityState === "visible") {
         await pullAllFromFirestore();
       }
     }, 3000);
 
-    // Sync saat tab jadi aktif lagi (user balik dari tab lain)
     document.addEventListener("visibilitychange", async () => {
       if (document.visibilityState === "visible") {
         await pullAllFromFirestore();
-        if (currentPage) bukaHalaman(currentPage); // re-render halaman aktif
+        if (currentPage && session) bukaHalaman(currentPage);
       }
     });
   }
