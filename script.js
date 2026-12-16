@@ -97,32 +97,40 @@ function muatJSON(key, def = null) {
   } catch (e) { return def; }
 }
 
-// ===== PULL SEMUA DATA DARI FIRESTORE → localStorage (sekali di awal) =====
+// ===== PULL SEMUA DATA DARI FIRESTORE → localStorage =====
 async function pullAllFromFirestore() {
   if (!window.FB_READY) {
     console.warn("Firebase belum siap, pakai data lokal saja.");
     return;
   }
 
-  Object.values(KEY).forEach(k => {
-    try { localStorage.removeItem(k); } catch (e) {}
-  });
-
   const { db, collection, getDocs } = window.FB;
   try {
     const snap = await getDocs(collection(db, "pos"));
+    const keysDariFirestore = new Set();
     let count = 0;
+
     snap.forEach(docSnap => {
       const key = docSnap.id;
       const data = docSnap.data();
       if (data && data.data !== undefined) {
+        keysDariFirestore.add(key);
         try {
           localStorage.setItem(key, JSON.stringify(data.data));
           count++;
         } catch (e) { console.warn("Gagal cache", key, e); }
       }
     });
-    console.log(`Sinkron dari Firestore: ${count} dokumen di-cache ke localStorage`);
+
+    // Hapus key lokal yang TIDAK ADA di Firestore (dokumen sudah di-reset/dihapus)
+    // TAPI jangan hapus key kasir saat user sedang di halaman Penjualan (tengah input)
+    Object.values(KEY).forEach(k => {
+      if (keysDariFirestore.has(k)) return;
+      if (currentPage === "penjualan" && k === KEY.kasirHarian) return;
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+
+    console.log(`✅ Sinkron dari Firestore: ${count} dokumen`);
   } catch (e) {
     console.error("Gagal pull dari Firestore:", e);
   }
@@ -1491,9 +1499,34 @@ function cetakLaporanKasir() {
   document.title = `Laporan Kasir ${outlet} ${todayStr()}`;
   setTimeout(() => {
     window.print();
-    setTimeout(() => {
+    setTimeout(async () => {
       document.body.removeChild(area);
       document.title = "POS Es Teh Cak Adam Smith";
+
+      // ===== RESET DATA KASIR SETELAH CETAK =====
+      const konfirmasi = confirm(
+        "Laporan sudah dicetak.\n\n" +
+        "Reset semua data kasir SEKARANG?\n" +
+        "• Stok (gelas, serbuk, gula)\n" +
+        "• Penjualan (es teh, matcha, taro, coklat)\n" +
+        "• Stok Buang, QRIS, uang\n" +
+        "• Foto absen\n\n" +
+        "Setelah reset, siap untuk sesi berikutnya."
+      );
+
+      if (konfirmasi) {
+        // Hapus hanya sesi aktif (Outlet X · Kasir Y)
+        const allKasir = muatJSON(KEY.kasirHarian, {});
+        delete allKasir[keySesi];
+        simpanJSON(KEY.kasirHarian, allKasir);
+
+        const allAbsen = muatJSON(KEY.absenHarian, {});
+        delete allAbsen[keySesi];
+        simpanJSON(KEY.absenHarian, allAbsen);
+
+        alert("Data sesi aktif sudah di-reset. Aplikasi akan reload.");
+        location.reload();
+      }
     }, 500);
   }, 200);
 }
@@ -2649,15 +2682,18 @@ function matikanScrollAngka() {
   matikanScrollAngka();
 
   // 10. Auto-sync berkala (opsional, biar data tetap fresh)
+   // 10. Auto-sync berkala
   if (window.FB_READY) {
     setInterval(async () => {
-      if (document.visibilityState === "visible") {
-        await pullAllFromFirestore();
-      }
-    }, 3000);
+      if (document.visibilityState !== "visible") return;
+      // ← Jangan sync saat user sedang di halaman Penjualan (tengah input)
+      if (currentPage === "penjualan") return;
+      await pullAllFromFirestore();
+    }, 10000);   // ← 10 detik (lebih longgar)
 
     document.addEventListener("visibilitychange", async () => {
       if (document.visibilityState === "visible") {
+        if (currentPage === "penjualan") return;   // ← skip
         await pullAllFromFirestore();
         if (currentPage && session) bukaHalaman(currentPage);
       }
