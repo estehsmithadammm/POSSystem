@@ -55,6 +55,7 @@ const KEY = {
   gudangList: "pos_gudang_list",   // ← BARU
   gudangPass: "pos_gudang_pass",   // ← BARU
   outletMap:  "pos_outlet_map",    // ← BARU
+  penjualanHistory: "pos_penjualan_history", 
 };
 
 // ===================== STATE =====================
@@ -174,6 +175,22 @@ async function hapusKeyDiFirestore(key) {
     }
   } else {
     console.warn("Firebase belum siap — data mungkin muncul lagi setelah refresh");
+  }
+}
+
+// ===== SIMPAN SNAPSHOT PENJUALAN KE ARSIP ADMIN (permanen) =====
+function simpanSnapshotKeAdmin(data, keySesi, totalPendapatan) {
+  try {
+    const history = muatJSON(KEY.penjualanHistory, {});
+    // Deep copy supaya tidak berbagi referensi dengan data sesi yang akan di-reset
+    const snap = JSON.parse(JSON.stringify(data));
+    snap.totalPendapatan = totalPendapatan;
+    snap.dicetakPada = timestampIndo();
+    history[keySesi] = snap;
+    simpanJSON(KEY.penjualanHistory, history);
+    console.log("Snapshot ke arsip admin:", keySesi, "| Total:", rupiah(totalPendapatan));
+  } catch (e) {
+    console.warn("Gagal simpan snapshot admin:", e);
   }
 }
 
@@ -1354,6 +1371,7 @@ function cetakLaporanKasir() {
   const nilaiBuang = data.buangEsteh * H.esteh + data.buangMatcha * H.matcha + data.buangTaro * H.taro + data.buangCoklat * H.coklat;
   const uangAwal = angka(data.uangAwal);
   const totalPendapatan = subEsteh + subMatcha + subTaro + subCoklat + totalLain - nilaiBuang + uangAwal;
+  simpanSnapshotKeAdmin(data, keySesi, totalPendapatan);
 
   // Sisa stok
     // Sisa stok
@@ -1979,9 +1997,9 @@ function cetakLaporanKeuangan(lk) {
 
 // ===================== ADMIN: DASHBOARD PER OUTLET =====================
 function getAllOutletData() {
-  const all = muatJSON(KEY.kasirHarian, {});
+  const all = muatJSON(KEY.penjualanHistory, {});   // ← dari ARSIP PERMANEN
   const byOutlet = {};
-  APP_CONFIG.outlets.forEach(o => byOutlet[o] = {});
+  getOutlets().forEach(o => byOutlet[o] = {});   // ← pakai getOutlets() agar dinamis (outlet baru muncul)
   Object.keys(all).forEach(k => {
     const [outlet, kasir, tgl] = k.split("|");
     if (!byOutlet[outlet]) byOutlet[outlet] = {};
@@ -1992,8 +2010,10 @@ function getAllOutletData() {
 }
 
 function totalHariData(data) {
-  const H = APP_CONFIG.harga;
   if (!data) return 0;
+  if (typeof data.totalPendapatan === "number") return data.totalPendapatan;
+  // Fallback untuk data lama (tanpa snapshot)
+  const H = APP_CONFIG.harga;
   let t = (data.qtyEsteh||0) * H.esteh + (data.qtyMatcha||0) * H.matcha + (data.qtyTaro||0) * H.taro + (data.qtyCoklat||0) * H.coklat;
   t += (data.riwayatLain || []).reduce((s, it) => s + it.total, 0);
   t -= (data.buangEsteh||0) * H.esteh + (data.buangMatcha||0) * H.matcha + (data.buangTaro||0) * H.taro + (data.buangCoklat||0) * H.coklat;
@@ -2166,7 +2186,7 @@ function renderDashboardKeuangan(container) {
 
 // ===================== ADMIN: HISTORY PENJUALAN =====================
 function renderHistoryPenjualan(container) {
-  const all = muatJSON(KEY.kasirHarian, {});
+  const all = muatJSON(KEY.penjualanHistory, {});  
   const keys = Object.keys(all).sort().reverse();
   const H = APP_CONFIG.harga;
 
@@ -2363,6 +2383,10 @@ function renderDevReset(container) {
           <span>🗑️ Reset Laporan Keuangan</span>
           <small>Data LK + ${allLK.length} history</small>
         </button>
+        <button type="button" class="dev-tool-btn danger" id="btnResetHistoryPenjualan">
+          <span>🗑️ Reset History Penjualan Admin</span>
+          <small>${Object.keys(muatJSON(KEY.penjualanHistory, {})).length} sesi (permanen)</small>
+        </button>
       </div>
     </div>
   `;
@@ -2545,6 +2569,13 @@ function renderDevReset(container) {
     await hapusKeyDiFirestore(KEY.laporanKeuangan);
     await hapusKeyDiFirestore(KEY.laporanKeuanganHistory);
     alert("✅ Data keuangan (laporan + history) dihapus.");
+    bukaHalaman("dev-reset");
+  });
+ // Reset History Penjualan (data admin) — HAPUS ARSIP PERMANEN
+  $("btnResetHistoryPenjualan").addEventListener("click", async () => {
+    if (!confirm("Hapus SEMUA history penjualan admin?\n\nData di grafik & history admin akan HILANG TOTAL.\n\nTidak bisa dibatalkan!")) return;
+    await hapusKeyDiFirestore(KEY.penjualanHistory);
+    alert("✅ History penjualan admin dihapus.");
     bukaHalaman("dev-reset");
   });
 }
