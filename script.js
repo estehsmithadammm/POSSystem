@@ -2620,11 +2620,22 @@ function initModal() {
 }
 
 function matikanScrollAngka() {
-  document.querySelectorAll('input[type="number"]').forEach((input) => {
-    input.addEventListener("wheel", (e) => { e.preventDefault(); input.blur(); });
-    input.addEventListener("keydown", (e) => {
+  // Pakai event delegation — tangkap SEMUA input number,
+  // baik yang sudah ada di DOM sekarang maupun yang dibuat nanti
+  document.addEventListener("wheel", (e) => {
+    const el = e.target;
+    if (el && el.tagName === "INPUT" && el.type === "number") {
+      e.preventDefault();
+      el.blur();  // lepas fokus supaya tidak bisa di-scroll
+    }
+  }, { passive: false });
+
+  // Cegah ArrowUp / ArrowDown mengubah nilai number
+  document.addEventListener("keydown", (e) => {
+    const el = e.target;
+    if (el && el.tagName === "INPUT" && el.type === "number") {
       if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
-    });
+    }
   });
 }
 
@@ -2681,8 +2692,6 @@ function matikanScrollAngka() {
   // 9. Matikan scroll angka
   matikanScrollAngka();
 
-  // 10. Auto-sync berkala (opsional, biar data tetap fresh)
-   // 10. Auto-sync berkala
   if (window.FB_READY) {
     setInterval(async () => {
       if (document.visibilityState !== "visible") return;
